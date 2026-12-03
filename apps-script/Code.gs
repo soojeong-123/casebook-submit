@@ -120,6 +120,7 @@ function doPost(e) {
   return handle_(function () {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (body.action === 'submit') return submit_(body);
+    if (body.action === 'template') return template_(body.type);
     checkAdmin_(body.password);
     switch (body.action) {
       case 'adminData': return adminData_();
@@ -127,6 +128,8 @@ function doPost(e) {
       case 'saveTargets': return withLock_(function () { return saveTargets_(body.targets || {}); });
       case 'saveSettings': return withLock_(function () { return saveSettings_(body.settings || {}); });
       case 'deleteSubmission': return withLock_(function () { return deleteSubmission_(body.subId); });
+      case 'uploadTemplate': return withLock_(function () { return uploadTemplate_(body); });
+      case 'deleteTemplate': return withLock_(function () { return deleteTemplate_(body.type); });
       case 'login': return { ok: true };
     }
     throw new UserError('알 수 없는 요청입니다.');
@@ -217,7 +220,15 @@ function publicSettings_(s) {
     minQA: Number(s.minQA) || 2,
     forbiddenWords: String(s.forbiddenWords || '').split(',').map(function (w) { return w.trim(); }).filter(String),
     folderReady: !!(s.folderRoot || (s.folder_hakjong && s.folder_foreign && s.folder_interview)),
+    templates: templateNames_(s),
   };
+}
+
+/** 종류별 양식 파일 이름 (없으면 null) */
+function templateNames_(s) {
+  const out = {};
+  TYPE_IDS.forEach(function (t) { out[t] = s['template_' + t] ? (s['templateName_' + t] || '양식') : null; });
+  return out;
 }
 
 function publicStatus_() {
@@ -389,13 +400,19 @@ function saveSettings_(input) {
   ['folderRoot', 'folder_hakjong', 'folder_foreign', 'folder_interview'].forEach(function (k) {
     if (k in input) s[k] = folderIdFromLink_(input[k]);
   });
+  writeSettings_(s);
+  return {};
+}
+
+/** 설정 시트에 값 덮어쓰기 (주어진 항목만 바꾸고 나머지는 그대로) */
+function writeSettings_(changes) {
+  const s = Object.assign(readSettings_(), changes);
   const sh = sheet_(SHEET_SETTINGS);
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
   const keys = Object.keys(Object.assign({}, DEFAULT_SETTINGS, s));
   sh.getRange(2, 1, keys.length, 2).setValues(keys.map(function (k) {
     return [k, "'" + (k in s ? s[k] : DEFAULT_SETTINGS[k])];
   }));
-  return {};
 }
 
 function deleteSubmission_(subId) {
@@ -405,3 +422,56 @@ function deleteSubmission_(subId) {
   deleteSubRows_([sub.subId]);
   return {};
 }
+
+/* =================== 양식 파일 =================== */
+
+const TEMPLATE_FOLDER = '양식 (학생 배포용)';
+
+/** 학생이 양식을 내려받기: 공유 설정 없이 서버가 파일 내용을 대신 보내 줍니다. */
+function template_(type) {
+  type = String(type || '');
+  if (!TYPES[type]) throw new UserError('양식 종류가 올바르지 않습니다.');
+  const s = settings_();
+  const id = s['template_' + type];
+  if (!id) throw new UserError('선생님이 아직 이 양식을 올리지 않았어요.');
+  let file;
+  try { file = DriveApp.getFileById(id); } catch (err) { throw new UserError('양식 파일을 찾을 수 없어요. 선생님께 알려 주세요.'); }
+  return { fileName: s['templateName_' + type] || file.getName(), data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+function templateFolder_(s, type) {
+  const parent = s.folderRoot ? DriveApp.getFolderById(s.folderRoot)
+    : s['folder_' + type] ? DriveApp.getFolderById(s['folder_' + type]) : null;
+  if (!parent) throw new UserError('저장 폴더를 먼저 지정해 주세요.');
+  const it = parent.getFoldersByName(TEMPLATE_FOLDER);
+  return it.hasNext() ? it.next() : parent.createFolder(TEMPLATE_FOLDER);
+}
+
+function uploadTemplate_(b) {
+  const type = String(b.type || '');
+  if (!TYPES[type]) throw new UserError('양식 종류가 올바르지 않습니다.');
+  const fileName = String(b.fileName || '').replace(/[\\/:*?"<>|\n\r]/g, '').trim();
+  const ext = (/\.(hwpx?)$/i.exec(fileName) || [])[1];
+  if (!ext) throw new UserError('한글 파일(.hwp, .hwpx)만 올릴 수 있어요.');
+  const bytes = Utilities.base64Decode(String(b.data || ''));
+  if (!bytes.length) throw new UserError('파일이 비어 있어요.');
+  if (bytes.length > MAX_BYTES) throw new UserError('파일이 너무 커요. (최대 20MB)');
+  const s = settings_();
+  const mime = ext.toLowerCase() === 'hwp' ? 'application/x-hwp' : 'application/hwp+zip';
+  const file = templateFolder_(s, type).createFile(Utilities.newBlob(bytes, mime, fileName));
+  if (s['template_' + type]) {
+    try { DriveApp.getFileById(s['template_' + type]).setTrashed(true); } catch (err) { /* 이미 지워짐 */ }
+  }
+  writeSettings_({ ['template_' + type]: file.getId(), ['templateName_' + type]: fileName });
+  return { fileName: fileName };
+}
+
+function deleteTemplate_(type) {
+  type = String(type || '');
+  if (!TYPES[type]) throw new UserError('양식 종류가 올바르지 않습니다.');
+  const id = settings_()['template_' + type];
+  if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { /* 이미 지워짐 */ } }
+  writeSettings_({ ['template_' + type]: '', ['templateName_' + type]: '' });
+  return {};
+}
+

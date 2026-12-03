@@ -69,7 +69,11 @@
       title: s.title, deadline: s.deadline ? Number(s.deadline) : null,
       minQA: Number(s.minQA) || 2, forbiddenWords: s.forbiddenWords.split(',').map((w) => w.trim()).filter(Boolean),
       folderReady: !!(s.folderRoot || (s.folder_hakjong && s.folder_foreign && s.folder_interview)),
+      templates: Object.fromEntries(Object.keys(TYPES).map((t) => [t, (tpl()[t] || {}).fileName || null])),
     });
+    // 체험 모드 양식 파일은 따로 보관 (용량이 커서)
+    const TPL_KEY = 'casebook-demo-tpl';
+    const tpl = () => { try { return JSON.parse(safeLocal.get(TPL_KEY)) || {}; } catch (e) { return {}; } };
 
     async function handle(method, b) {
       await wait(350);
@@ -86,6 +90,11 @@
             return { id: st.id, name: st.name, targets: st.targets, status };
           }),
         };
+      }
+      if (b.action === 'template') {
+        const x = tpl()[b.type];
+        if (!x) throw new Error('선생님이 아직 이 양식을 올리지 않았어요.');
+        return { ok: true, fileName: x.fileName, data: x.data };
       }
       if (b.action === 'submit') {
         const s = db.settings;
@@ -151,6 +160,20 @@
           save(db);
           return { ok: true };
         }
+        case 'uploadTemplate': {
+          if (!/\.hwpx?$/i.test(b.fileName || '')) throw new Error('한글 파일(.hwp, .hwpx)만 올릴 수 있어요.');
+          if (!pub(db.settings).folderReady) throw new Error('저장 폴더를 먼저 지정해 주세요.');
+          const all = tpl();
+          all[b.type] = { fileName: b.fileName, data: b.data };
+          safeLocal.set(TPL_KEY, JSON.stringify(all));
+          return { ok: true, fileName: b.fileName };
+        }
+        case 'deleteTemplate': {
+          const all = tpl();
+          delete all[b.type];
+          safeLocal.set(TPL_KEY, JSON.stringify(all));
+          return { ok: true };
+        }
         case 'deleteSubmission':
           db.submissions = db.submissions.filter((x) => x.subId !== b.subId);
           save(db);
@@ -158,7 +181,7 @@
       }
       throw new Error('알 수 없는 요청입니다.');
     }
-    return { handle, reset: () => safeLocal.remove(KEY) };
+    return { handle, reset: () => { safeLocal.remove(KEY); safeLocal.remove(TPL_KEY); } };
   })();
 
   const call = (method, body) => (isDemo ? Demo.handle(method, body) : remote(method, body));
@@ -168,10 +191,29 @@
     resetDemo: Demo.reset,
     status: () => call('GET'),
     submit: (p) => call('POST', Object.assign({ action: 'submit' }, p)),
+    template: (type) => call('POST', { action: 'template', type }),
     admin: (action, password, extra) => call('POST', Object.assign({ action, password }, extra || {})),
   };
 
   /* 공용 도우미 */
+  window.toBase64 = (buf) => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1]);
+    fr.onerror = () => reject(new Error('파일을 읽지 못했어요.'));
+    fr.readAsDataURL(new Blob([buf]));
+  });
+  /** 양식 파일을 서버에서 받아 바로 내려받기 */
+  window.downloadTemplate = async (type) => {
+    const r = await Api.template(type);
+    const bin = atob(r.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = r.fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
   window.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   window.TYPE_INFO = {
     hakjong: { name: '학생부종합전형 사례', short: '학종 사례' },

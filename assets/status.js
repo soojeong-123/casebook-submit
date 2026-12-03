@@ -54,9 +54,27 @@
       return `<div class="card progress">
         <div class="name">${esc(TYPE_INFO[t].name)}</div>
         <div class="nums"><b>${done}</b> / ${targets.length}명 제출${extra}</div>
-        <div class="bar"><i style="width:${pct}%"></i></div></div>`;
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        ${tplButton(t)}</div>`;
     }).join('');
   }
+
+  function tplButton(t) {
+    const name = data.settings.templates && data.settings.templates[t];
+    return name ? `<button class="btn small tpl-btn" data-tpl="${t}" title="${esc(name)}">📥 양식 받기</button>` : '';
+  }
+
+  // 양식 받기 (현황 카드·제출 창 어디서 눌러도)
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-tpl]');
+    if (!b) return;
+    const old = b.innerHTML;
+    b.disabled = true;
+    b.textContent = '받는 중…';
+    try { await downloadTemplate(b.dataset.tpl); } catch (err) { alert(err.message); }
+    b.disabled = false;
+    b.innerHTML = old;
+  });
 
   function renderRoster() {
     const q = $('search').value.trim();
@@ -117,6 +135,7 @@
     body.innerHTML = `
       <h2>${esc(st.id)} ${esc(st.name)} · ${esc(TYPE_INFO[type].name)}</h2>
       <p class="hint">${hint}</p>
+      ${s.templates && s.templates[type] ? `<p class="hint">양식이 없다면 먼저 받아서 쓰세요. ${tplButton(type)}</p>` : ''}
       <label class="drop" id="drop">
         <input type="file" id="file" accept=".hwp,.hwpx" hidden>
         <div id="dropText">📄 한글 파일(.hwp, .hwpx)을 여기에 끌어다 놓거나 <u>눌러서 고르세요</u></div>
@@ -213,15 +232,6 @@
         refreshButton();
       }
     };
-  }
-
-  function toBase64(buf) {
-    return new Promise((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve(String(fr.result).split(',')[1]);
-      fr.onerror = () => reject(new Error('파일을 읽지 못했어요.'));
-      fr.readAsDataURL(new Blob([buf]));
-    });
   }
 
   load();

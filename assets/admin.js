@@ -267,7 +267,52 @@
             <div class="help">학교·지역 이름처럼 'OO'으로 바꿔야 하는 말. 들어 있으면 학생에게 경고해요. ⚠️ 현황 페이지에서 누구나 볼 수 있는 값이에요.</div></div>
         </div>
       </div>
-      <div style="margin-top:16px;display:flex;justify-content:flex-end"><button class="btn primary" id="saveSettings">설정 저장</button></div>`;
+      <div style="margin-top:16px;display:flex;justify-content:flex-end"><button class="btn primary" id="saveSettings">설정 저장</button></div>
+      <div class="card" style="margin-top:16px">
+        <h3 class="section-title">학생 배포용 양식</h3>
+        <p class="muted" style="font-size:14px;margin-top:0">빈 양식 파일을 올려 두면 학생 현황 페이지에 <b>📥 양식 받기</b> 버튼이 생겨요. 학생은 로그인 없이 받을 수 있어요.
+          파일은 저장 폴더 안 <b>양식 (학생 배포용)</b> 폴더에 보관돼요.</p>
+        <table class="grid tpl-table"><tbody>
+          ${['hakjong', 'foreign', 'interview'].map((t) => {
+            const name = s.templates && s.templates[t];
+            return `<tr><th style="position:static;width:170px">${esc(TYPE_INFO[t].name)}</th>
+              <td>${name ? `📄 ${esc(name)}` : '<span class="muted">올린 양식 없음</span>'}</td>
+              <td style="text-align:right;white-space:nowrap">
+                <label class="btn small primary">${name ? '바꾸기' : '올리기'}<input type="file" accept=".hwp,.hwpx" data-tpl-up="${t}" hidden></label>
+                ${name ? `<button class="btn small" data-tpl="${t}">받아 보기</button> <button class="btn small danger" data-tpl-del="${t}">삭제</button>` : ''}
+              </td></tr>`;
+          }).join('')}
+        </tbody></table>
+      </div>`;
+    $('tab-settings').querySelectorAll('input[data-tpl-up]').forEach((inp) => {
+      inp.addEventListener('change', async () => {
+        const file = inp.files[0];
+        const t = inp.dataset.tplUp;
+        if (!file) return;
+        if (!/\.hwpx?$/i.test(file.name)) { alert('한글 파일(.hwp, .hwpx)만 올릴 수 있어요.'); return; }
+        if (file.size > 20 * 1024 * 1024) { alert('파일이 너무 커요. (최대 20MB)'); return; }
+        const data = await toBase64(await file.arrayBuffer());
+        await call('uploadTemplate', { type: t, fileName: file.name, data }, inp.parentElement);
+        await reload();
+        toast(TYPE_INFO[t].name + ' 양식을 올렸어요');
+      });
+    });
+    $('tab-settings').querySelectorAll('button[data-tpl-del]').forEach((b) => {
+      b.onclick = async () => {
+        const t = b.dataset.tplDel;
+        if (!confirm(TYPE_INFO[t].name + ' 양식을 내릴까요? 학생 페이지에서 양식 받기 버튼이 사라져요.\n(파일은 드라이브 휴지통으로 가요)')) return;
+        await call('deleteTemplate', { type: t }, b);
+        await reload();
+        toast('양식을 내렸어요');
+      };
+    });
+    $('tab-settings').querySelectorAll('button[data-tpl]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await downloadTemplate(b.dataset.tpl); } catch (err) { alert(err.message); }
+        b.disabled = false;
+      };
+    });
     $('saveSettings').onclick = async (e) => {
       const dl = $('sDeadline').value;
       const settings = {
