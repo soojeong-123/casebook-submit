@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>설치 안내 · 대입 사례집 제출</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .guide { max-width: 760px; }
+    .guide h1 { font-size: 24px; margin: 0 0 6px; }
+    .guide h2 { font-size: 18px; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+    .guide h2 .n { background: var(--primary); color: #fff; width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 15px; flex: none; }
+    .guide .card { margin-top: 14px; }
+    .guide ol, .guide ul { margin: 6px 0 0; padding-left: 22px; }
+    .guide li { margin: 5px 0; }
+    .guide code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 4px; }
+    .guide .menu { font-weight: 700; color: var(--text); background: #f1f3f7; padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+    .guide .tip { font-size: 14px; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap guide">
+    <h1>우리 반에서 쓰기 · 설치 안내</h1>
+    <p class="muted">담임 선생님마다 한 번만 하면 돼요 (약 10분). 학생 파일은 <b>선생님 본인 구글 드라이브</b>에만 저장되고, 다른 반과 섞이지 않아요.</p>
+
+    <div class="card">
+      <h2><span class="n">1</span>템플릿 시트 사본 만들기</h2>
+      <ol>
+        <li id="tplStep"><a id="tplLink" target="_blank">템플릿 시트 사본 만들기 ↗</a>를 누르고 <span class="menu">사본 만들기</span>를 누르세요. 서버 코드가 이미 들어 있어요.</li>
+        <li>사본 이름은 자유롭게 바꿔도 돼요. (예: <code>3-2 대입사례집 제출관리</code>)</li>
+      </ol>
+      <p class="tip" id="noTpl" hidden>템플릿 링크를 받지 못했다면: <a href="https://sheets.new" target="_blank">새 구글 시트</a>를 만들고 → <span class="menu">확장 프로그램 → Apps Script</span> → <code>Code.gs</code> 내용을 모두 지운 뒤 <button class="btn small" id="copyCode">서버 코드 복사</button>를 눌러 붙여넣고 💾 저장하세요.</p>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">2</span>서버 배포하기</h2>
+      <ol>
+        <li>사본 시트에서 <span class="menu">확장 프로그램 → Apps Script</span>를 여세요.</li>
+        <li>오른쪽 위 <span class="menu">배포 → 새 배포</span> → 왼쪽 톱니바퀴 ⚙ → <span class="menu">웹 앱</span></li>
+        <li>다음처럼 고르고 <span class="menu">배포</span>
+          <ul>
+            <li>다음 사용자 인증 정보로 실행: <b>나</b></li>
+            <li>액세스 권한이 있는 사용자: <b>모든 사용자</b></li>
+          </ul></li>
+        <li><span class="menu">액세스 승인</span> → 내 계정 선택 → "Google에서 확인하지 않은 앱" 화면이 나오면 <span class="menu">고급</span> → <span class="menu">(프로젝트 이름)(으)로 이동</span> → <span class="menu">허용</span>
+          <div class="tip">선생님 본인이 만든 스크립트라서 나오는 경고예요. 허용해도 괜찮아요.</div></li>
+        <li>나오는 <b>웹 앱 URL</b> (<code>https://script.google.com/macros/s/…/exec</code>)을 <span class="menu">복사</span>하세요.</li>
+      </ol>
+      <p class="tip">"모든 사용자"가 목록에 없으면 학교 구글 계정 관리 설정에서 막혀 있는 거예요. 정보 담당 선생님께 문의하세요.</p>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">3</span>교사용 페이지 연결하기</h2>
+      <ol>
+        <li><a href="admin.html" target="_blank">교사용 페이지 · 시작하기 ↗</a>를 열고 복사한 웹 앱 URL을 붙여넣은 뒤 <span class="menu">연결하기</span></li>
+        <li>관리자 비밀번호(6자 이상)를 정하세요.</li>
+        <li>지금 열린 교사용 페이지 주소를 <b>즐겨찾기</b> 해 두세요. 다음부터는 이 주소로 들어와요. (설정 탭에도 나와 있어요)</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">4</span>제출 준비하기</h2>
+      <ol>
+        <li><b>설정</b> 탭
+          <ul>
+            <li>구글 드라이브에 파일 받을 폴더를 하나 만들고, 그 폴더 주소를 <b>기본 폴더</b>에 붙여넣기 → <span class="menu">설정 저장</span></li>
+            <li>마감 일시를 정하고, 맨 아래 <b>학생 배포용 양식</b>에 빈 양식 3개(학종·외국인전형·면접후기)를 올리기</li>
+          </ul></li>
+        <li><b>명렬표 · 제출 대상</b> 탭
+          <ul>
+            <li>엑셀에서 학번·이름 두 열을 복사해 붙여넣고 <span class="menu">명렬표 저장</span></li>
+            <li>종류별로 제출할 학생을 체크하고 <span class="menu">제출 대상 저장</span></li>
+          </ul></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">5</span>학생들에게 알리기</h2>
+      <ul>
+        <li>교사용 페이지 위쪽 <span class="menu">학생용 링크 복사</span>를 눌러 반 단톡방에 올리세요.</li>
+        <li>교실에서는 <b>설정</b> 탭의 <span class="menu">QR 크게 보기</span>를 화면에 띄우면 학생들이 휴대폰으로 찍어서 들어와요.</li>
+        <li>학생은 로그인 없이 자기 학번 옆 버튼을 눌러 제출해요. 현황 페이지에는 이름이 <code>김*늘</code>처럼 가려져 보여요.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>자주 묻는 것</h2>
+      <ul>
+        <li><b>비밀번호를 잊었어요</b> → Apps Script를 열고 위쪽 함수 선택에서 <code>resetAdminPassword</code>를 골라 ▶ 실행 → 교사용 페이지를 다시 열면 새 비밀번호를 정할 수 있어요.</li>
+        <li><b>"서버 업데이트가 필요해요"가 떠요</b> → 사이트에 새 기능이 생긴 거예요. 안내에 있는 <span class="menu">새 서버 코드 복사</span> → Apps Script에 붙여넣고 저장 → <span class="menu">배포 → 배포 관리 → ✏️ → 버전: 새 버전 → 배포</span>. 주소는 그대로예요.</li>
+        <li><b>다른 반 학생이 우리 반에 낼 수 있나요?</b> → 우리 반 링크를 아는 사람만 들어올 수 있어요. 잘못 낸 파일은 교사용 페이지에서 🗑로 지우세요.</li>
+        <li><b>파일은 어디에 저장돼요?</b> → 선생님이 지정한 드라이브 폴더 안에 종류별 폴더로 저장되고, 파일 이름은 <code>학번_이름_학종사례.hwpx</code>처럼 자동으로 바뀌어요.</li>
+      </ul>
+    </div>
+    <footer class="page"><span>문제가 생기면 이 시스템을 공유해 준 선생님께 문의하세요.</span></footer>
+  </div>
+  <script src="assets/config.js"></script>
+  <script>
+    (function () {
+      const url = (window.APP_CONFIG || {}).TEMPLATE_URL || '';
+      const m = /\/spreadsheets\/d\/([\w-]{20,})/.exec(url);
+      if (m) {
+        document.getElementById('tplLink').href = 'https://docs.google.com/spreadsheets/d/' + m[1] + '/copy';
+      } else {
+        document.getElementById('tplStep').hidden = true;
+      }
+      document.getElementById('noTpl').hidden = false;
+      document.getElementById('copyCode').onclick = async function () {
+        try {
+          const code = await (await fetch('apps-script/Code.gs', { cache: 'no-store' })).text();
+          await navigator.clipboard.writeText(code);
+          this.textContent = '복사했어요 ✔';
+        } catch (e) { alert('복사하지 못했어요. 새로고침 후 다시 해 주세요.'); }
+      };
+    })();
+  </script>
+</body>
+</html>

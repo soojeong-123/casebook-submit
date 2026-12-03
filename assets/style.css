@@ -185,3 +185,15 @@ td.st-na { color: var(--na); }
 }
 .progress .tpl-btn { margin-top: 10px; }
 @media (max-width: 720px) { .progress .tpl-btn { padding: 3px 6px; font-size: 11px; } }
+
+/* ---------- 학생용 링크 · QR ---------- */
+.share-card { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.share-card .qr { width: 168px; flex: none; }
+.share-card .qr svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 8px; }
+.link-row { display: flex; gap: 6px; }
+.link-row input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; font-size: 13px; color: var(--muted); }
+.qr-full { position: fixed; inset: 0; background: #fff; z-index: 100; display: grid; place-items: center; cursor: pointer; text-align: center; }
+.qr-full svg { width: min(80vmin, 640px); height: auto; }
+.qr-full p { font-size: 22px; font-weight: 700; margin: 12px 0 0; }
+.qr-full small { font-size: 15px; font-weight: 400; color: var(--muted); }
+#setupView code, .banner code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 4px; }

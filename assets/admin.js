@@ -2,12 +2,20 @@
   'use strict';
   const TYPES = ['hakjong', 'foreign', 'interview'];
   const $ = (id) => document.getElementById(id);
-  const PW_KEY = 'casebook-admin-pw';
+  // 반(서버)마다 따로 기억한다. 다른 반 서버에 내 비밀번호를 보내지 않도록.
+  const PW_KEY = 'casebook-admin-pw:' + (Api.isDemo ? 'demo' : Api.serverId);
   let pw = safeSession.get(PW_KEY) || '';
   let D = null;
 
   if (Api.isDemo) $('demoBanner').hidden = false;
   $('resetDemo').onclick = () => { Api.resetDemo(); location.reload(); };
+  document.querySelectorAll('a.statusLink').forEach((a) => { a.href = Api.pageUrl('index.html'); });
+  const studentLink = () => Api.pageUrl('index.html');
+  $('copyStudentLink').onclick = () => copyText(studentLink(), '학생용 링크를 복사했어요. 반 단톡방에 붙여넣으세요.');
+
+  async function copyText(text, msg) {
+    try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { prompt('아래 내용을 복사하세요', text); }
+  }
 
   function toast(msg) {
     const t = document.createElement('div');
@@ -24,7 +32,7 @@
       return await Api.admin(action, pw, extra);
     } catch (e) {
       alert(e.message);
-      if (/비밀번호/.test(e.message)) logout();
+      if (/비밀번호가 틀렸|비밀번호를 아직/.test(e.message)) logout();
       throw e;
     } finally {
       if (btn) { btn.disabled = false; btn.innerHTML = old; }
@@ -33,7 +41,48 @@
 
   /* ---------------- 로그인 ---------------- */
 
-  function showLogin() { $('loginView').hidden = false; $('appView').hidden = true; $('pw').focus(); }
+  function showOnly(id) {
+    ['setupView', 'initView', 'loginView', 'appView'].forEach((v) => { $(v).hidden = v !== id; });
+  }
+  function showLogin() { showOnly('loginView'); $('pw').focus(); }
+
+  /* 처음 시작: 웹 앱 주소 붙여넣기 → 그 반의 교사용 링크로 이동 */
+  $('setupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('setupErr').innerHTML = '';
+    const id = Api.parseServerId($('serverUrl').value);
+    if (!id) { $('setupErr').innerHTML = '<div class="banner err">웹 앱 주소가 아니에요. <b>https://script.google.com/macros/s/…/exec</b> 모양의 주소를 붙여넣어 주세요.</div>'; return; }
+    const btn = $('setupBtn');
+    btn.disabled = true; btn.textContent = '확인하는 중…';
+    try {
+      await Api.probe(id);
+      location.href = Api.pageUrl('admin.html', id);
+    } catch (err) {
+      $('setupErr').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+      btn.disabled = false; btn.textContent = '연결하기';
+    }
+  });
+
+  /* 비밀번호 처음 정하기 */
+  $('initForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('initErr').innerHTML = '';
+    const a = $('newPw1').value;
+    if (a !== $('newPw2').value) { $('initErr').innerHTML = '<div class="banner err">두 비밀번호가 달라요.</div>'; return; }
+    const btn = $('initBtn');
+    btn.disabled = true;
+    try {
+      await Api.initPassword(a);
+      pw = a;
+      safeSession.set(PW_KEY, pw);
+      await reload();
+      toast('비밀번호를 정했어요. 이 페이지 주소를 즐겨찾기 해 두세요!');
+    } catch (err) {
+      $('initErr').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
   function logout() { safeSession.remove(PW_KEY); pw = ''; showLogin(); }
   $('logout').onclick = logout;
 
@@ -57,15 +106,30 @@
 
   async function reload() {
     D = await call('adminData');
-    $('loginView').hidden = true;
-    $('appView').hidden = false;
+    showOnly('appView');
     $('title').textContent = D.settings.title;
     $('sub').textContent = `학생 ${D.students.length}명 · 제출 ${D.submissions.length}건`;
     if (D.sheetUrl) { $('sheetLink').href = D.sheetUrl; $('sheetLink').hidden = false; }
     const b = [];
+    if ((D.settings.version || 1) < Api.REQUIRED_SERVER_VERSION) {
+      b.push(`<div class="banner err"><b>서버 업데이트가 필요해요.</b> 사이트가 새 기능을 쓰는데, 이 반의 서버 코드가 예전 버전이에요.
+        <ol style="margin:6px 0 0;padding-left:20px">
+          <li><button class="btn small" id="copyCode">새 서버 코드 복사</button></li>
+          <li>구글 시트 → 확장 프로그램 → Apps Script → <code>Code.gs</code> 내용을 모두 지우고 붙여넣기 → 💾 저장</li>
+          <li>배포 → 배포 관리 → ✏️ → 버전: <b>새 버전</b> → 배포 (주소는 그대로예요)</li>
+        </ol></div>`);
+    }
     if (!D.settings.folderReady) b.push('<div class="banner err">저장할 드라이브 폴더가 아직 지정되지 않아서 학생들이 제출할 수 없어요. <b>설정</b> 탭에서 폴더 링크를 넣어 주세요.</div>');
     if (!D.students.length) b.push('<div class="banner warn">명렬표가 비어 있어요. <b>명렬표 · 제출 대상</b> 탭에서 학생 명단을 올려 주세요.</div>');
     $('adminBanner').innerHTML = b.join('');
+    if ($('copyCode')) {
+      $('copyCode').onclick = async () => {
+        try {
+          const code = await (await fetch('apps-script/Code.gs', { cache: 'no-store' })).text();
+          await copyText(code, '서버 코드를 복사했어요. Apps Script에 붙여넣으세요.');
+        } catch (e) { alert('코드를 불러오지 못했어요. 새로고침 후 다시 해 주세요.'); }
+      };
+    }
     renderSubs(); renderRoster(); renderSettings();
   }
   $('refresh').onclick = () => reload().then(() => toast('새로 불러왔어요'));
@@ -244,6 +308,18 @@
       <input type="url" data-folder="${k}" placeholder="https://drive.google.com/drive/folders/..." value="${f[k] ? 'https://drive.google.com/drive/folders/' + esc(f[k].id) : ''}">
       ${folderNow(k)}${help ? `<div class="help">${help}</div>` : ''}</div>`;
     $('tab-settings').innerHTML = `
+      <div class="card share-card" style="margin-bottom:16px">
+        <div class="qr" id="qrBox" title="학생들이 휴대폰 카메라로 찍으면 바로 들어가요"></div>
+        <div style="flex:1;min-width:240px">
+          <h3 class="section-title">학생용 링크</h3>
+          <p class="muted" style="font-size:14px;margin-top:0">이 반 학생들만 쓰는 주소예요. 반 단톡방에 올리거나, 교실 화면에 QR 코드를 띄워 주세요.</p>
+          <div class="link-row"><input type="text" readonly value="${esc(studentLink())}" onclick="this.select()"><button class="btn primary" id="copyLink2">복사</button></div>
+          <button class="btn small" id="bigQr" style="margin-top:8px">QR 크게 보기</button>
+          <h3 class="section-title" style="margin-top:18px">교사용 링크</h3>
+          <p class="muted" style="font-size:14px;margin-top:0">지금 이 페이지 주소예요. <b>즐겨찾기</b> 해 두세요. 학생에게는 알려 주지 마세요.</p>
+          <div class="link-row"><input type="text" readonly value="${esc(Api.pageUrl('admin.html'))}" onclick="this.select()"><button class="btn" id="copyAdminLink">복사</button></div>
+        </div>
+      </div>
       <div class="two-col">
         <div class="card">
           <h3 class="section-title">저장할 드라이브 폴더</h3>
@@ -283,7 +359,33 @@
               </td></tr>`;
           }).join('')}
         </tbody></table>
+      </div>
+      <div class="card" style="margin-top:16px;max-width:520px">
+        <h3 class="section-title">관리자 비밀번호 바꾸기</h3>
+        <div class="field"><label for="chPw1">새 비밀번호 (6자 이상)</label><input type="password" id="chPw1" autocomplete="new-password"></div>
+        <div class="field"><label for="chPw2">한 번 더</label><input type="password" id="chPw2" autocomplete="new-password"></div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn" id="chPwBtn">비밀번호 바꾸기</button></div>
       </div>`;
+    try { $('qrBox').innerHTML = QR.toSvg(studentLink()); } catch (e) { $('qrBox').hidden = true; }
+    $('copyLink2').onclick = () => copyText(studentLink(), '학생용 링크를 복사했어요');
+    $('copyAdminLink').onclick = () => copyText(Api.pageUrl('admin.html'), '교사용 링크를 복사했어요');
+    $('bigQr').onclick = () => {
+      const w = document.createElement('div');
+      w.className = 'qr-full';
+      w.innerHTML = `<div>${QR.toSvg(studentLink())}<p>${esc(D.settings.title)}<br><small>휴대폰 카메라로 찍으세요 · 화면을 누르면 닫혀요</small></p></div>`;
+      w.onclick = () => w.remove();
+      document.body.appendChild(w);
+    };
+    $('chPwBtn').onclick = async (e) => {
+      const a = $('chPw1').value;
+      if (a.length < 6) { alert('비밀번호는 6자 이상으로 정해 주세요.'); return; }
+      if (a !== $('chPw2').value) { alert('두 비밀번호가 달라요.'); return; }
+      await call('changePassword', { newPassword: a }, e.currentTarget);
+      pw = a;
+      safeSession.set(PW_KEY, pw);
+      $('chPw1').value = ''; $('chPw2').value = '';
+      toast('비밀번호를 바꿨어요');
+    };
     $('tab-settings').querySelectorAll('input[data-tpl-up]').forEach((inp) => {
       inp.addEventListener('change', async () => {
         const file = inp.files[0];
@@ -329,6 +431,19 @@
   }
 
   /* ---------------- 시작 ---------------- */
-  if (pw) reload().catch(() => showLogin());
-  else showLogin();
+  (async () => {
+    if (!Api.hasServer) { showOnly('setupView'); return; }
+    if (pw) { try { await reload(); return; } catch (e) { /* 로그인 화면으로 */ } }
+    if (!Api.isDemo) {
+      try {
+        const st = await Api.status();
+        if (st.needsPassword) { showOnly('initView'); $('newPw1').focus(); return; }
+      } catch (e) {
+        showOnly('loginView');
+        $('loginErr').innerHTML = `<div class="banner err">${esc(e.message)}</div>`;
+        return;
+      }
+    }
+    showLogin();
+  })();
 })();

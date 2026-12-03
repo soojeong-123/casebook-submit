@@ -6,8 +6,17 @@
   let closed = false;
 
   if (Api.isDemo) $('demoBanner').hidden = false;
+  $('adminLink').href = Api.pageUrl('admin.html');
 
   async function load() {
+    if (!Api.hasServer) {
+      $('deadline').textContent = '';
+      $('progress').innerHTML = '';
+      document.querySelector('.toolbar').style.display = 'none';
+      $('roster').innerHTML = `<div class="empty"><div style="font-size:40px">🔗</div>
+        <b>담임 선생님께 받은 링크로 들어와 주세요.</b><br>반마다 링크가 달라요. 반 단톡방이나 공지를 확인해 보세요.</div>`;
+      return;
+    }
     try {
       data = await Api.status();
     } catch (e) {
@@ -32,7 +41,7 @@
     }
     const banners = [];
     if (closed) banners.push('<div class="banner err">제출 기간이 끝났어요. 늦게 내야 한다면 선생님께 직접 말씀드리세요.</div>');
-    else if (!s.folderReady) banners.push('<div class="banner warn">아직 선생님이 제출 준비를 마치지 않았어요. 조금 뒤에 다시 들어와 주세요.</div>');
+    else if (data.needsPassword || !s.folderReady) banners.push('<div class="banner warn">아직 선생님이 제출 준비를 마치지 않았어요. 조금 뒤에 다시 들어와 주세요.</div>');
     $('banner').innerHTML = banners.join('');
     renderProgress();
     renderRoster();
@@ -100,7 +109,7 @@
         const when = state === 'done' && st.status[t].last ? `<span class="when">${esc(fmtTime(st.status[t].last))}</span>` : '';
         return `<div class="slot ${state}">
           <span class="state"><span class="ox">${ox}</span><span><span class="mlabel">${esc(TYPE_INFO[t].short)}</span>${label}${when}</span></span>
-          <button class="btn small ${state === 'todo' ? 'primary' : ''}" data-sid="${esc(st.id)}" data-type="${t}" ${closed || !data.settings.folderReady ? 'disabled' : ''}>${btn}</button>
+          <button class="btn small ${state === 'todo' ? 'primary' : ''}" data-sid="${esc(st.id)}" data-type="${t}" ${closed || !data.settings.folderReady || data.needsPassword ? 'disabled' : ''}>${btn}</button>
         </div>`;
       }).join('');
       return `<div class="row"><div class="who"><span class="sid">${esc(st.id)}</span><span class="nm">${esc(st.name)}</span></div>${slots}</div>`;

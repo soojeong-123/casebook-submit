@@ -1,6 +1,5 @@
-// Apps Script를 배포한 뒤 받은 "웹 앱 URL"을 아래 따옴표 안에 붙여넣으세요.
-// 비어 있으면 연습용 '체험 모드'로 동작합니다(이 브라우저 안에만 저장).
-// 주소 끝에 ?demo 를 붙이면 연결된 상태에서도 체험 모드로 볼 수 있어요.
+// 사이트 공통 설정. 반마다 다른 값(서버 주소)은 여기에 넣지 않고 링크(?s=...)로 전달합니다.
 window.APP_CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycby6KHdARwzELvM_cBmXJB4vmCapX7ztEXCiffu1fdJoaVz_2tv_Y8Xd8og1BF2-3UHn/exec',
+  // 다른 반 선생님이 "사본 만들기"할 템플릿 구글 시트 주소
+  TEMPLATE_URL: '',
 };

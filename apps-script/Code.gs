@@ -1,15 +1,15 @@
 /**
  * 대입 사례집 수합 - 서버 (Google Apps Script)
  *
- * 구글 시트의 [확장 프로그램 → Apps Script]에 이 파일 내용을 붙여넣어 사용합니다.
- * 1) 아래 ADMIN_PASSWORD를 원하는 비밀번호로 바꾼 뒤
- * 2) 위쪽 함수 선택에서 setup 을 골라 ▶실행 (권한 허용)
- * 3) [배포 → 새 배포 → 웹 앱], 실행 사용자: 나, 액세스 권한: 모든 사용자
- * 자세한 방법은 README.md 를 보세요.
+ * 반마다 담임 선생님이 각자 이 서버를 하나씩 배포해서 씁니다. (화면은 모든 반이 같이 씀)
+ * 1) 템플릿 시트를 [파일 → 사본 만들기] 하거나, 빈 구글 시트의 [확장 프로그램 → Apps Script]에 이 파일을 붙여넣기
+ * 2) [배포 → 새 배포 → 웹 앱], 실행 사용자: 나, 액세스 권한: 모든 사용자 → 권한 허용
+ * 3) 나온 웹 앱 주소를 사이트의 [교사용 페이지 → 시작하기]에 붙여넣고 관리자 비밀번호를 정하면 끝
+ * 비밀번호를 잊었다면: 위쪽 함수 선택에서 resetAdminPassword 를 골라 ▶실행 → 교사용 페이지에서 새로 정하기
  */
 
-// 처음 setup 실행 때만 쓰입니다. 실행 후에는 이 줄의 비밀번호를 지워도 됩니다.
-const ADMIN_PASSWORD = '여기에-관리자-비밀번호';
+// 화면(사이트)이 이 번호보다 새 서버를 요구하면 교사용 페이지에 "서버 업데이트" 안내가 나옵니다.
+const SERVER_VERSION = 2;
 
 const TYPES = {
   hakjong: { name: '학생부종합전형 사례', file: '학종사례', multiple: false },
@@ -37,14 +37,17 @@ const DEFAULT_SETTINGS = {
 
 /* =================== 최초 설정 =================== */
 
+/** (선택) 미리 실행해 두면 권한 허용과 시트 준비를 한 번에 합니다. 안 해도 첫 접속 때 자동으로 준비돼요. */
 function setup() {
+  ensureReady_(true);
+  DriveApp.getRootFolder().getName(); // 드라이브 권한을 미리 받아 둡니다.
+  Logger.log('준비 완료! 기록용 시트: ' + ss_().getUrl());
+}
+
+/** 시트·설정 탭이 없으면 만든다. (서버 버전마다 한 번) */
+function ensureReady_(force) {
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('ADMIN_PASSWORD')) {
-    if (!ADMIN_PASSWORD || ADMIN_PASSWORD === '여기에-관리자-비밀번호') {
-      throw new Error('Code.gs 맨 위의 ADMIN_PASSWORD를 먼저 바꿔 주세요.');
-    }
-    props.setProperty('ADMIN_PASSWORD', ADMIN_PASSWORD);
-  }
+  if (!force && props.getProperty('READY') === String(SERVER_VERSION)) return;
   const ss = findOrCreateSpreadsheet_();
   ensureSheet_(ss, SHEET_STUDENTS, STUDENT_HEADER);
   ensureSheet_(ss, SHEET_SUBS, SUB_HEADER);
@@ -53,10 +56,7 @@ function setup() {
   Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
     if (!(k in existing)) st.appendRow([k, DEFAULT_SETTINGS[k]]);
   });
-  // 드라이브 권한을 미리 받아 둡니다.
-  DriveApp.getRootFolder().getName();
-  Logger.log('설정 완료! 기록용 시트: ' + ss.getUrl());
-  Logger.log('이제 [배포 → 새 배포]로 웹 앱을 배포하세요.');
+  props.setProperty('READY', String(SERVER_VERSION));
 }
 
 /**
@@ -88,11 +88,10 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-/** 비밀번호를 바꾸고 싶을 때: ADMIN_PASSWORD를 새 값으로 고친 뒤 이 함수를 실행 */
-function changeAdminPassword() {
-  if (!ADMIN_PASSWORD || ADMIN_PASSWORD === '여기에-관리자-비밀번호') throw new Error('ADMIN_PASSWORD를 새 비밀번호로 먼저 바꿔 주세요.');
-  PropertiesService.getScriptProperties().setProperty('ADMIN_PASSWORD', ADMIN_PASSWORD);
-  Logger.log('관리자 비밀번호를 바꿨습니다.');
+/** 비밀번호를 잊었을 때: 이 함수를 ▶실행한 뒤 교사용 페이지에서 새 비밀번호를 정하세요. */
+function resetAdminPassword() {
+  PropertiesService.getScriptProperties().deleteProperty('ADMIN_PASSWORD');
+  Logger.log('비밀번호를 지웠습니다. 교사용 페이지에서 새 비밀번호를 정하세요.');
 }
 
 function ensureSheet_(ss, name, header) {
@@ -110,6 +109,7 @@ function ensureSheet_(ss, name, header) {
 
 function doGet(e) {
   return handle_(function () {
+    ensureReady_();
     const action = (e && e.parameter && e.parameter.action) || 'status';
     if (action === 'status') return publicStatus_();
     throw new UserError('알 수 없는 요청입니다.');
@@ -119,7 +119,9 @@ function doGet(e) {
 function doPost(e) {
   return handle_(function () {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    ensureReady_();
     if (body.action === 'submit') return submit_(body);
+    if (body.action === 'initPassword') return withLock_(function () { return initPassword_(body.password); });
     if (body.action === 'template') return template_(body.type);
     checkAdmin_(body.password);
     switch (body.action) {
@@ -131,6 +133,7 @@ function doPost(e) {
       case 'uploadTemplate': return withLock_(function () { return uploadTemplate_(body); });
       case 'deleteTemplate': return withLock_(function () { return deleteTemplate_(body.type); });
       case 'login': return { ok: true };
+      case 'changePassword': return withLock_(function () { return setPassword_(body.newPassword); });
     }
     throw new UserError('알 수 없는 요청입니다.');
   });
@@ -156,9 +159,24 @@ function withLock_(fn) {
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
+function hasPassword_() { return !!PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD'); }
+
+/** 처음 한 번: 관리자 비밀번호 정하기 (이미 있으면 거절) */
+function initPassword_(password) {
+  if (hasPassword_()) throw new UserError('이미 비밀번호가 정해져 있어요. 비밀번호로 들어가세요.');
+  return setPassword_(password);
+}
+
+function setPassword_(password) {
+  password = String(password || '');
+  if (password.length < 6) throw new UserError('비밀번호는 6자 이상으로 정해 주세요.');
+  PropertiesService.getScriptProperties().setProperty('ADMIN_PASSWORD', password);
+  return {};
+}
+
 function checkAdmin_(password) {
   const real = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
-  if (!real) throw new UserError('서버 설정이 끝나지 않았습니다. setup 함수를 먼저 실행해 주세요.');
+  if (!real) throw new UserError('관리자 비밀번호를 아직 정하지 않았어요. 교사용 페이지에서 먼저 정해 주세요.');
   if (!password || password !== real) {
     Utilities.sleep(1500);
     throw new UserError('비밀번호가 틀렸습니다.');
@@ -221,7 +239,16 @@ function publicSettings_(s) {
     forbiddenWords: String(s.forbiddenWords || '').split(',').map(function (w) { return w.trim(); }).filter(String),
     folderReady: !!(s.folderRoot || (s.folder_hakjong && s.folder_foreign && s.folder_interview)),
     templates: templateNames_(s),
+    version: SERVER_VERSION,
   };
+}
+
+/** 공개 현황용 이름 가리기: 김하늘 → 김*늘, 이도 → 이* */
+function maskName_(name) {
+  const c = Array.from(String(name || ''));
+  if (c.length <= 1) return c.join('');
+  if (c.length === 2) return c[0] + '*';
+  return c[0] + new Array(c.length - 1).join('*') + c[c.length - 1];
 }
 
 /** 종류별 양식 파일 이름 (없으면 null) */
@@ -240,9 +267,9 @@ function publicStatus_() {
       const list = mine.filter(function (s) { return s.type === t; });
       status[t] = { count: list.length, last: list.length ? Math.max.apply(null, list.map(function (s) { return s.time; })) : null };
     });
-    return { id: st.id, name: st.name, targets: st.targets, status: status };
+    return { id: st.id, name: maskName_(st.name), targets: st.targets, status: status };
   });
-  return { settings: publicSettings_(settings_()), students: students, now: Date.now() };
+  return { settings: publicSettings_(settings_()), students: students, needsPassword: !hasPassword_(), now: Date.now() };
 }
 
 /* =================== 학생 제출 =================== */
@@ -252,6 +279,7 @@ function submit_(b) {
   if (!TYPES[type]) throw new UserError('제출 종류가 올바르지 않습니다.');
   const s = settings_();
   if (s.deadline && Date.now() > Number(s.deadline)) throw new UserError('제출 마감 시간이 지났습니다. 선생님께 문의하세요.');
+  if (!hasPassword_()) throw new UserError('선생님이 아직 제출 준비를 마치지 않았어요.');
 
   const student = students_().filter(function (x) { return x.id === String(b.studentId || '').trim(); })[0];
   if (!student) throw new UserError('명렬표에 없는 학번입니다.');

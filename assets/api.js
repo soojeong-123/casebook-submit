@@ -18,15 +18,37 @@
   window.safeSession = makeStore('sessionStorage');
 
   const cfg = window.APP_CONFIG || {};
-  const isDemo = !cfg.API_URL || new URLSearchParams(location.search).has('demo');
+  // 화면이 요구하는 최소 서버 버전 (apps-script/Code.gs 의 SERVER_VERSION)
+  const REQUIRED_SERVER_VERSION = 2;
+
+  /* 어느 반 서버에 연결할지는 주소의 ?s=<웹 앱 배포 ID> 가 정한다. */
+  const params = new URLSearchParams(location.search);
+  const isDemo = params.has('demo');
+  /** 웹 앱 주소나 배포 ID에서 배포 ID만 꺼낸다. (구글 Apps Script 주소만 허용) */
+  function parseServerId(text) {
+    text = String(text || '').trim();
+    const m = /script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/([\w-]{20,})\/(?:exec|dev)/.exec(text) || /^(AKfyc[\w-]{20,})$/.exec(text);
+    return m ? m[1] : '';
+  }
+  const serverId = isDemo ? '' : parseServerId(params.get('s') || cfg.SERVER_ID || '');
+  const apiUrl = serverId ? `https://script.google.com/macros/s/${serverId}/exec` : '';
+  /** 같은 반을 유지한 채 다른 페이지 주소 만들기 */
+  function pageUrl(page, id) {
+    const u = new URL(page, location.href);
+    u.search = '';
+    if (isDemo) u.searchParams.set('demo', '');
+    else if (id || serverId) u.searchParams.set('s', id || serverId);
+    return u.href.replace('demo=', 'demo');
+  }
 
   async function remote(method, body) {
+    if (!apiUrl) throw new Error('연결된 반이 없어요. 담임 선생님께 받은 링크로 들어와 주세요.');
     let res;
     try {
       res = method === 'GET'
-        ? await fetch(cfg.API_URL + '?action=status&t=' + Date.now())
+        ? await fetch(apiUrl + '?action=status&t=' + Date.now())
         // Content-Type을 지정하지 않아야(text/plain) 브라우저가 사전 요청 없이 보낸다.
-        : await fetch(cfg.API_URL, { method: 'POST', body: JSON.stringify(body) });
+        : await fetch(apiUrl, { method: 'POST', body: JSON.stringify(body) });
     } catch (e) {
       throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.');
     }
@@ -69,6 +91,7 @@
       title: s.title, deadline: s.deadline ? Number(s.deadline) : null,
       minQA: Number(s.minQA) || 2, forbiddenWords: s.forbiddenWords.split(',').map((w) => w.trim()).filter(Boolean),
       folderReady: !!(s.folderRoot || (s.folder_hakjong && s.folder_foreign && s.folder_interview)),
+      version: REQUIRED_SERVER_VERSION,
       templates: Object.fromEntries(Object.keys(TYPES).map((t) => [t, (tpl()[t] || {}).fileName || null])),
     });
     // 체험 모드 양식 파일은 따로 보관 (용량이 커서)
@@ -87,8 +110,9 @@
               const l = db.submissions.filter((s) => s.studentId === st.id && s.type === t);
               status[t] = { count: l.length, last: l.length ? Math.max(...l.map((s) => s.time)) : null };
             }
-            return { id: st.id, name: st.name, targets: st.targets, status };
+            return { id: st.id, name: maskName(st.name), targets: st.targets, status };
           }),
+          needsPassword: false,
         };
       }
       if (b.action === 'template') {
@@ -120,6 +144,7 @@
       if (b.password !== 'demo') { await wait(800); throw new Error('비밀번호가 틀렸습니다. (체험 모드 비밀번호: demo)'); }
       switch (b.action) {
         case 'login': return { ok: true };
+        case 'changePassword': throw new Error('체험 모드에서는 비밀번호를 바꿀 수 없어요.');
         case 'adminData': {
           const s = db.settings;
           const folders = {};
@@ -184,10 +209,37 @@
     return { handle, reset: () => { safeLocal.remove(KEY); safeLocal.remove(TPL_KEY); } };
   })();
 
+  /** 공개 현황용 이름 가리기 (서버와 같은 규칙): 김하늘 → 김*늘 */
+  function maskName(name) {
+    const c = Array.from(String(name || ''));
+    if (c.length <= 1) return c.join('');
+    if (c.length === 2) return c[0] + '*';
+    return c[0] + '*'.repeat(c.length - 2) + c[c.length - 1];
+  }
+
   const call = (method, body) => (isDemo ? Demo.handle(method, body) : remote(method, body));
 
   window.Api = {
     isDemo,
+    serverId,
+    hasServer: isDemo || !!serverId,
+    REQUIRED_SERVER_VERSION,
+    parseServerId,
+    pageUrl,
+    /** 다른 반 서버에 한 번 물어보기 (시작하기 화면에서 주소 확인용) */
+    probe: async (id) => {
+      let res;
+      try { res = await fetch(`https://script.google.com/macros/s/${id}/exec?action=status&t=${Date.now()}`); } catch (e) {
+        throw new Error('이 주소의 서버에 연결하지 못했어요. 배포할 때 "액세스 권한: 모든 사용자"로 했는지 확인해 주세요.');
+      }
+      let data;
+      try { data = await res.json(); } catch (e) {
+        throw new Error('서버가 올바른 응답을 주지 않았어요. 웹 앱 주소가 맞는지, "모든 사용자"로 배포했는지 확인해 주세요.');
+      }
+      if (!data.ok) throw new Error(data.error || '서버 오류');
+      return data;
+    },
+    initPassword: (password) => call('POST', { action: 'initPassword', password }),
     resetDemo: Demo.reset,
     status: () => call('GET'),
     submit: (p) => call('POST', Object.assign({ action: 'submit' }, p)),

@@ -14,21 +14,46 @@
       <button class="btn small" id="resetDemo">체험 데이터 초기화</button>
     </div>
 
-    <div id="loginView" class="card login">
+    <div id="setupView" class="card login" style="max-width:560px" hidden>
+      <h2 style="margin-top:0">교사용 페이지 · 시작하기</h2>
+      <p class="muted" style="font-size:14px">이미 쓰고 있다면 <b>처음에 저장해 둔 교사용 링크</b>로 들어오세요. 링크마다 반이 정해져 있어요.</p>
+      <p style="font-size:14px">우리 반에서 처음 쓰는 거라면, 먼저 <a href="guide.html" target="_blank">설치 안내</a>대로 서버를 배포하고 나온 <b>웹 앱 주소</b>를 붙여넣으세요.</p>
+      <form id="setupForm">
+        <div class="field"><label for="serverUrl">웹 앱 주소</label>
+          <input type="url" id="serverUrl" placeholder="https://script.google.com/macros/s/…/exec" required>
+          <div class="help">Apps Script에서 [배포 → 새 배포]를 마치면 나오는 주소예요.</div></div>
+        <div id="setupErr"></div>
+        <div class="actions" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" type="submit" id="setupBtn">연결하기</button></div>
+      </form>
+    </div>
+
+    <div id="initView" class="card login" style="max-width:440px" hidden>
+      <h2 style="margin-top:0">관리자 비밀번호 정하기</h2>
+      <p class="muted" style="font-size:14px">서버에 연결됐어요! 이 반의 교사용 페이지에 들어갈 비밀번호를 정하세요. (6자 이상)</p>
+      <form id="initForm">
+        <div class="field"><label for="newPw1">새 비밀번호</label><input type="password" id="newPw1" autocomplete="new-password" minlength="6" required></div>
+        <div class="field"><label for="newPw2">한 번 더</label><input type="password" id="newPw2" autocomplete="new-password" minlength="6" required></div>
+        <div id="initErr"></div>
+        <div class="actions" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" type="submit" id="initBtn">정하고 들어가기</button></div>
+      </form>
+    </div>
+
+    <div id="loginView" class="card login" hidden>
       <h2 style="margin-top:0">교사용 페이지</h2>
       <form id="loginForm">
         <div class="field"><label for="pw">관리자 비밀번호</label><input type="password" id="pw" autocomplete="current-password" required></div>
         <div id="loginErr"></div>
         <div class="actions" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" type="submit" id="loginBtn">들어가기</button></div>
       </form>
-      <p class="muted" style="font-size:13px;margin-bottom:0"><a href="index.html">← 제출 현황 페이지</a></p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><a href="index.html" class="statusLink">← 제출 현황 페이지</a></p>
     </div>
 
     <div id="appView" hidden>
       <header class="page" style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
         <div><h1 id="title">관리</h1><div class="sub" id="sub"></div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <a class="btn" href="index.html" target="_blank">현황 페이지 ↗</a>
+          <button class="btn primary" id="copyStudentLink">학생용 링크 복사</button>
+          <a class="btn statusLink" href="index.html" target="_blank">현황 페이지 ↗</a>
           <a class="btn" id="sheetLink" target="_blank" hidden>구글 시트 ↗</a>
           <button class="btn" id="refresh">새로고침</button>
           <button class="btn ghost" id="logout">로그아웃</button>
@@ -48,6 +73,7 @@
 
   <script src="assets/config.js"></script>
   <script src="assets/api.js"></script>
+  <script src="assets/qr.js"></script>
   <script src="assets/admin.js"></script>
 </body>
 </html>
