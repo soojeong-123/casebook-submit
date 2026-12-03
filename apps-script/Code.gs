@@ -18,6 +18,7 @@ const TYPES = {
 };
 const TYPE_IDS = Object.keys(TYPES);
 const MAX_BYTES = 20 * 1024 * 1024;
+const SPREADSHEET_NAME = '대입사례집_제출관리';
 const SHEET_STUDENTS = '명렬표';
 const SHEET_SUBS = '제출기록';
 const SHEET_SETTINGS = '설정';
@@ -44,7 +45,7 @@ function setup() {
     }
     props.setProperty('ADMIN_PASSWORD', ADMIN_PASSWORD);
   }
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = findOrCreateSpreadsheet_();
   ensureSheet_(ss, SHEET_STUDENTS, STUDENT_HEADER);
   ensureSheet_(ss, SHEET_SUBS, SUB_HEADER);
   const st = ensureSheet_(ss, SHEET_SETTINGS, ['항목', '값']);
@@ -54,11 +55,42 @@ function setup() {
   });
   // 드라이브 권한을 미리 받아 둡니다.
   DriveApp.getRootFolder().getName();
-  Logger.log('설정 완료! 이제 [배포 → 새 배포]로 웹 앱을 배포하세요.');
+  Logger.log('설정 완료! 기록용 시트: ' + ss.getUrl());
+  Logger.log('이제 [배포 → 새 배포]로 웹 앱을 배포하세요.');
+}
+
+/**
+ * 기록용 스프레드시트를 찾는다.
+ * 시트에 붙은 스크립트면 그 시트, 아니면 저장해 둔 시트 → 같은 이름의 내 시트 → 새로 만들기 순서.
+ */
+function findOrCreateSpreadsheet_() {
+  const props = PropertiesService.getScriptProperties();
+  let ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss && props.getProperty('SHEET_ID')) ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  if (!ss) {
+    const it = DriveApp.getFilesByName(SPREADSHEET_NAME);
+    while (it.hasNext()) {
+      const f = it.next();
+      if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) { ss = SpreadsheetApp.openById(f.getId()); break; }
+    }
+  }
+  if (!ss) ss = SpreadsheetApp.create(SPREADSHEET_NAME);
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
+/** 기록용 스프레드시트 (setup 이후) */
+function ss_() {
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new UserError('서버 설정이 끝나지 않았습니다. setup 함수를 먼저 실행해 주세요.');
+  return SpreadsheetApp.openById(id);
 }
 
 /** 비밀번호를 바꾸고 싶을 때: ADMIN_PASSWORD를 새 값으로 고친 뒤 이 함수를 실행 */
 function changeAdminPassword() {
+  if (!ADMIN_PASSWORD || ADMIN_PASSWORD === '여기에-관리자-비밀번호') throw new Error('ADMIN_PASSWORD를 새 비밀번호로 먼저 바꿔 주세요.');
   PropertiesService.getScriptProperties().setProperty('ADMIN_PASSWORD', ADMIN_PASSWORD);
   Logger.log('관리자 비밀번호를 바꿨습니다.');
 }
@@ -133,7 +165,7 @@ function checkAdmin_(password) {
 /* =================== 데이터 읽기 =================== */
 
 function sheet_(name) {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  const sh = ss_().getSheetByName(name);
   if (!sh) throw new UserError('서버 설정이 끝나지 않았습니다. setup 함수를 먼저 실행해 주세요.');
   return sh;
 }
@@ -146,7 +178,7 @@ function rows_(name) {
 }
 
 function readSettings_() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_SETTINGS);
+  const sh = ss_().getSheetByName(SHEET_SETTINGS);
   const out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) {
@@ -291,7 +323,7 @@ function adminData_() {
     folders: folders,
     students: students_(),
     submissions: subs,
-    sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
+    sheetUrl: ss_().getUrl(),
   };
 }
 
