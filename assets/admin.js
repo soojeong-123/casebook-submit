@@ -10,7 +10,7 @@
   if (Api.isDemo) $('demoBanner').hidden = false;
   $('resetDemo').onclick = () => { Api.resetDemo(); location.reload(); };
   document.querySelectorAll('a.statusLink').forEach((a) => { a.href = Api.pageUrl('index.html'); });
-  const studentLink = () => Api.pageUrl('index.html');
+  const studentLink = () => Api.pageUrl('./');
   $('copyStudentLink').onclick = () => copyText(studentLink(), '학생용 링크를 복사했어요. 반 단톡방에 붙여넣으세요.');
 
   async function copyText(text, msg) {
