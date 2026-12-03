@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>cell dump</title></head>
+<body><pre id="out"></pre>
+<script src="../assets/hwp-reader.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById('out');
+  window.DUMP = {};
+  for (const f of ['hakjong.hwpx', 'foreign.hwpx', 'interview.hwp']) {
+    const buf = await (await fetch('samples/' + f)).arrayBuffer();
+    const r = await HwpReader.extract(buf);
+    window.DUMP[f] = r.cells;
+    out.textContent += '===== ' + f + ' (' + r.format + ')\n' +
+      r.cells.map((c, i) => i + ' ' + JSON.stringify(c.slice(0, 60))).join('\n') + '\n';
+  }
+  window.DONE = true;
+})().catch((e) => { document.getElementById('out').textContent = 'ERROR ' + e.message; window.DONE = true; });
+</script></body></html>

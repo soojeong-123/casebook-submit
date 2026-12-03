@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>validator tests</title>
+<style>body{font:14px/1.5 sans-serif;margin:20px}.pass{color:#0a7d32}.fail{color:#c62828;font-weight:bold}pre{background:#f4f4f4;padding:6px;white-space:pre-wrap}</style>
+</head>
+<body><h1>검사 규칙 테스트</h1><div id="out"></div>
+<script src="../assets/hwp-reader.js"></script>
+<script src="../assets/validators.js"></script>
+<script>
+const out = document.getElementById('out');
+const results = [];
+function log(html) { out.insertAdjacentHTML('beforeend', html); }
+function check(name, res, expect) {
+  const ok = expect(res);
+  results.push({ name, ok });
+  log(`<p class="${ok ? 'pass' : 'fail'}">${ok ? '✔' : '✘'} ${name}</p><pre>❌ ${res.errors.join('\n❌ ') || '-'}\n⚠️ ${res.warnings.join('\n⚠️ ') || '-'}</pre>`);
+}
+const hasErr = (re) => (r) => r.errors.some((e) => re.test(e));
+const noErr = (r) => r.errors.length === 0;
+
+/** 예시 표의 대학명 칸을 바꿔서 '학생이 예시 표에 직접 쓴 파일'처럼 만든다. */
+function asFilled(cells, univ) {
+  const c = cells.slice();
+  const i = c.findIndex((x, k) => x.replace(/\s/g, '') === '대학명' && c[k + 1] && c[k + 1].trim());
+  c[i + 1] = univ;
+  return c;
+}
+
+(async () => {
+  const load = async (f) => (await HwpReader.extract(await (await fetch('samples/' + f)).arrayBuffer())).cells;
+  const H = await load('hakjong.hwpx'), F = await load('foreign.hwpx'), I = await load('interview.hwp');
+  for (const [id, cells] of [['hakjong', H], ['foreign', F], ['interview', I]]) {
+    log(`<p>${id} 표 해시: ${Validators.validate(id, cells).hashes}</p>`);
+  }
+
+  check('학종: 양식 그대로(예시+빈 표) → 퇴짜', Validators.validate('hakjong', H), hasErr(/작성된 내용이 없어요/));
+  check('외국인: 양식 그대로 → 퇴짜', Validators.validate('foreign', F), hasErr(/작성된 내용이 없어요/));
+  check('면접: 양식 그대로 → 퇴짜', Validators.validate('interview', I), hasErr(/작성된 내용이 없어요/));
+
+  check('학종: 잘 쓴 파일 → 통과', Validators.validate('hakjong', asFilled(H, '서울대학교')), noErr);
+  check('외국인: 잘 쓴 파일 → 통과', Validators.validate('foreign', asFilled(F, '연세대학교')), noErr);
+  check('면접: 잘 쓴 파일 → 통과', Validators.validate('interview', asFilled(I, '가나대학교')), noErr);
+
+  check('면접 파일을 학종 칸에 제출 → 퇴짜', Validators.validate('hakjong', I), hasErr(/면접후기' 양식/));
+  check('학종 파일을 외국인 칸에 제출 → 퇴짜', Validators.validate('foreign', H), hasErr(/학생부종합전형 사례' 양식/));
+  check('이전 연도 양식 → 퇴짜', Validators.validate('hakjong', asFilled(H, '서울대학교').map((c) => c.replace('2027학년도', '2026학년도'))), hasErr(/2026학년도 양식/));
+
+  // 면접: 질문 1개만, 체크 두 개
+  const I2 = asFilled(I, '가나대학교').map((c) => c.startsWith('◦간단한 자기소개') ? '◦간단한 자기소개를 해 주세요.\n - 안녕하세요.' : c)
+    .map((c) => c === '□최초합 / ☑충원합 / □불합' ? '☑최초합 / ☑충원합 / □불합' : c);
+  check('면접: 질문 1개 + 합불 체크 2개 → 퇴짜', Validators.validate('interview', I2), (r) => hasErr(/질문\(◦\)과 답변/)(r) && hasErr(/체크가 2개/)(r));
+  const I3 = asFilled(I, '가나대학교').map((c) => c === '□최초합 / ☑충원합 / □불합' ? '□최초합 / □충원합 / □불합' : c);
+  check('면접: 합불 체크 안 함 → 퇴짜', Validators.validate('interview', I3), hasErr(/합불 현황에 체크/));
+
+  // 학종: 합불 칸 잘못, 등급 형식, 금지어
+  const H2 = asFilled(H, '서울대학교').map((c) => c === '충원합' ? '추가합격' : c === '2.30' ? '2.3' : c);
+  check('학종: 합불 칸 잘못 → 퇴짜, 등급 2.3 → 경고, 금지어 → 경고',
+    Validators.validate('hakjong', H2, { forbiddenWords: ['코스모스'] }),
+    (r) => hasErr(/합불 현황에는/)(r) && r.warnings.some((w) => /소수점/.test(w)) && r.warnings.some((w) => /코스모스/.test(w)));
+  // 학종: 항목 지움
+  const H3 = asFilled(H, '서울대학교').filter((c) => c !== '최저학력기준' && c !== '없음');
+  check('학종: 최저학력기준 행 삭제 → 퇴짜', Validators.validate('hakjong', H3), hasErr(/최저학력기준' 항목이 지워졌어요/));
+  // 학종: 빈 표에 일부만 작성 (예시는 그대로 둠)
+  const H4 = H.slice(); const k = H4.lastIndexOf('대학명'); H4[k + 1] = '서울대학교';
+  check('학종: 빈 표에 대학명만 작성 → 퇴짜(빈 칸 안내)', Validators.validate('hakjong', H4), hasErr(/전형명' 칸이 비어/));
+
+  log(`<h2>${results.filter((r) => r.ok).length} / ${results.length} 통과</h2>`);
+  window.RESULTS = results;
+})().catch((e) => log('<p class="fail">ERROR ' + e.message + '</p>'));
+</script></body></html>

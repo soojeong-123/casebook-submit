@@ -1,0 +1,187 @@
+/*
+ * 서버(Apps Script)와 통신. API_URL이 없거나 주소에 ?demo 가 붙으면
+ * 이 브라우저의 localStorage만 쓰는 체험 모드로 동작한다.
+ */
+(function () {
+  'use strict';
+  // 미리보기 창처럼 브라우저 저장소를 막아 둔 환경에서도 멈추지 않도록, 실패하면 메모리에 보관한다.
+  const memory = {};
+  function makeStore(kind) {
+    const area = () => { try { return window[kind]; } catch (e) { return null; } };
+    return {
+      get(k) { try { const a = area(); if (a) return a.getItem(k); } catch (e) { /* 막힘 */ } return k in memory ? memory[k] : null; },
+      set(k, v) { memory[k] = String(v); try { const a = area(); if (a) a.setItem(k, v); } catch (e) { /* 막힘 */ } },
+      remove(k) { delete memory[k]; try { const a = area(); if (a) a.removeItem(k); } catch (e) { /* 막힘 */ } },
+    };
+  }
+  window.safeLocal = makeStore('localStorage');
+  window.safeSession = makeStore('sessionStorage');
+
+  const cfg = window.APP_CONFIG || {};
+  const isDemo = !cfg.API_URL || new URLSearchParams(location.search).has('demo');
+
+  async function remote(method, body) {
+    let res;
+    try {
+      res = method === 'GET'
+        ? await fetch(cfg.API_URL + '?action=status&t=' + Date.now())
+        // Content-Type을 지정하지 않아야(text/plain) 브라우저가 사전 요청 없이 보낸다.
+        : await fetch(cfg.API_URL, { method: 'POST', body: JSON.stringify(body) });
+    } catch (e) {
+      throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.');
+    }
+    if (!res.ok) throw new Error('서버 응답 오류 (' + res.status + ')');
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '알 수 없는 오류');
+    return data;
+  }
+
+  /* ---------------- 체험 모드 ---------------- */
+  const Demo = (function () {
+    const KEY = 'casebook-demo-v2';
+    const TYPES = { hakjong: '학종사례', foreign: '외국인전형사례', interview: '면접후기' };
+    const MULTI = { interview: true };
+    function seed() {
+      const names = ['김하늘', '이도윤', '박서연', '최지호', '정유나', '강민재', '조은서', '윤태오'];
+      const students = names.map((n, i) => ({
+        id: String(30101 + i), name: n,
+        targets: { hakjong: i % 3 !== 2, foreign: i === 2 || i === 5, interview: i < 6 },
+      }));
+      const now = Date.now();
+      return {
+        settings: {
+          title: '2027학년도 대입 사례집 제출 (체험)', deadline: String(now + 7 * 864e5),
+          minQA: '2', forbiddenWords: '', folderRoot: 'demo-folder', folder_hakjong: '', folder_foreign: '', folder_interview: '',
+        },
+        students,
+        submissions: [
+          { subId: 'd1', time: now - 3600e3, studentId: '30101', name: '김하늘', type: 'hakjong', fileName: '30101_김하늘_학종사례.hwpx', fileId: 'x', univ: '가나대학교', dept: '물리학과(9)', warnings: '' },
+          { subId: 'd2', time: now - 7200e3, studentId: '30101', name: '김하늘', type: 'interview', fileName: '30101_김하늘_면접후기_가나대학교_1.hwp', fileId: 'x', univ: '가나대학교', dept: '물리학과', warnings: '' },
+          { subId: 'd3', time: now - 5000e3, studentId: '30101', name: '김하늘', type: 'interview', fileName: '30101_김하늘_면접후기_다라대학교_2.hwp', fileId: 'x', univ: '다라대학교', dept: '천문학과', warnings: "'알아두면 좋은 팁' 칸이 비어 있어요." },
+          { subId: 'd4', time: now - 9000e3, studentId: '30103', name: '박서연', type: 'foreign', fileName: '30103_박서연_외국인전형사례.hwpx', fileId: 'x', univ: '마바대학교', dept: '경영학과', warnings: '' },
+        ],
+      };
+    }
+    const load = () => { try { return JSON.parse(safeLocal.get(KEY)) || seed(); } catch (e) { return seed(); } };
+    const save = (db) => safeLocal.set(KEY, JSON.stringify(db));
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pub = (s) => ({
+      title: s.title, deadline: s.deadline ? Number(s.deadline) : null,
+      minQA: Number(s.minQA) || 2, forbiddenWords: s.forbiddenWords.split(',').map((w) => w.trim()).filter(Boolean),
+      folderReady: !!(s.folderRoot || (s.folder_hakjong && s.folder_foreign && s.folder_interview)),
+    });
+
+    async function handle(method, b) {
+      await wait(350);
+      const db = load();
+      if (method === 'GET') {
+        return {
+          ok: true, now: Date.now(), settings: pub(db.settings),
+          students: db.students.map((st) => {
+            const status = {};
+            for (const t of Object.keys(TYPES)) {
+              const l = db.submissions.filter((s) => s.studentId === st.id && s.type === t);
+              status[t] = { count: l.length, last: l.length ? Math.max(...l.map((s) => s.time)) : null };
+            }
+            return { id: st.id, name: st.name, targets: st.targets, status };
+          }),
+        };
+      }
+      if (b.action === 'submit') {
+        const s = db.settings;
+        if (s.deadline && Date.now() > Number(s.deadline)) throw new Error('제출 마감 시간이 지났습니다. 선생님께 문의하세요.');
+        const st = db.students.find((x) => x.id === b.studentId);
+        if (!st) throw new Error('명렬표에 없는 학번입니다.');
+        if (!pub(s).folderReady) throw new Error('선생님이 아직 저장 폴더를 지정하지 않았어요. 선생님께 알려 주세요.');
+        const ext = (/\.(hwpx?)$/i.exec(b.fileName) || [])[1];
+        if (!ext) throw new Error('한글 파일(.hwp, .hwpx)만 제출할 수 있어요.');
+        const existing = db.submissions.filter((x) => x.studentId === st.id && x.type === b.type);
+        let name = `${st.id}_${st.name}_${TYPES[b.type]}`;
+        if (MULTI[b.type]) name += `_${(b.check && b.check.univ) || '대학명없음'}_${existing.length + 1}`;
+        name += '.' + ext.toLowerCase();
+        if (!MULTI[b.type]) db.submissions = db.submissions.filter((x) => !(x.studentId === st.id && x.type === b.type));
+        db.submissions.push({
+          subId: Math.random().toString(16).slice(2, 10), time: Date.now(), studentId: st.id, name: st.name, type: b.type,
+          fileName: name, fileId: 'x', univ: (b.check && b.check.univ) || '', dept: (b.check && b.check.dept) || '',
+          warnings: ((b.check && b.check.warnings) || []).join('\n'),
+        });
+        save(db);
+        return { ok: true, fileName: name, replaced: !MULTI[b.type] && existing.length > 0 };
+      }
+      if (b.password !== 'demo') { await wait(800); throw new Error('비밀번호가 틀렸습니다. (체험 모드 비밀번호: demo)'); }
+      switch (b.action) {
+        case 'login': return { ok: true };
+        case 'adminData': {
+          const s = db.settings;
+          const folders = {};
+          for (const k of ['folderRoot', 'folder_hakjong', 'folder_foreign', 'folder_interview']) {
+            if (s[k]) folders[k] = { id: s[k], name: '체험용 폴더', url: '' };
+          }
+          return {
+            ok: true, settings: Object.assign(pub(s), { forbiddenWordsText: s.forbiddenWords }), folders,
+            students: db.students, sheetUrl: '',
+            submissions: db.submissions.map((x) => Object.assign({}, x, { url: '' })),
+          };
+        }
+        case 'saveRoster': {
+          const old = new Map(db.students.map((s) => [s.id, s]));
+          const seen = new Set();
+          const rows = (b.rows || []).filter((r) => r.id && r.name && !seen.has(r.id) && seen.add(r.id));
+          if (!rows.length) throw new Error('명렬표에 학생이 없어요. 학번과 이름을 확인해 주세요.');
+          db.students = rows.sort((a, c) => a.id.localeCompare(c.id, 'ko', { numeric: true })).map((r) => {
+            const o = old.get(r.id);
+            return { id: r.id, name: r.name, targets: o ? o.targets : { hakjong: false, foreign: false, interview: false } };
+          });
+          save(db);
+          return { ok: true, count: db.students.length };
+        }
+        case 'saveTargets':
+          db.students.forEach((s) => { if (b.targets[s.id]) s.targets = b.targets[s.id]; });
+          save(db);
+          return { ok: true };
+        case 'saveSettings': {
+          const inp = b.settings;
+          for (const k of ['title', 'deadline', 'minQA', 'forbiddenWords']) if (k in inp) db.settings[k] = String(inp[k] == null ? '' : inp[k]);
+          for (const k of ['folderRoot', 'folder_hakjong', 'folder_foreign', 'folder_interview']) {
+            if (!(k in inp)) continue;
+            const v = String(inp[k] || '').trim();
+            if (v && !/\/folders\/[\w-]{10,}|^[\w-]{10,}$/.test(v)) throw new Error('드라이브 폴더 링크가 올바르지 않아요: ' + v);
+            db.settings[k] = v ? 'demo-folder' : '';
+          }
+          save(db);
+          return { ok: true };
+        }
+        case 'deleteSubmission':
+          db.submissions = db.submissions.filter((x) => x.subId !== b.subId);
+          save(db);
+          return { ok: true };
+      }
+      throw new Error('알 수 없는 요청입니다.');
+    }
+    return { handle, reset: () => safeLocal.remove(KEY) };
+  })();
+
+  const call = (method, body) => (isDemo ? Demo.handle(method, body) : remote(method, body));
+
+  window.Api = {
+    isDemo,
+    resetDemo: Demo.reset,
+    status: () => call('GET'),
+    submit: (p) => call('POST', Object.assign({ action: 'submit' }, p)),
+    admin: (action, password, extra) => call('POST', Object.assign({ action, password }, extra || {})),
+  };
+
+  /* 공용 도우미 */
+  window.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  window.TYPE_INFO = {
+    hakjong: { name: '학생부종합전형 사례', short: '학종 사례' },
+    foreign: { name: '외국인전형 사례', short: '외국인전형' },
+    interview: { name: '면접후기', short: '면접후기' },
+  };
+  window.fmtTime = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const w = '일월화수목금토'[d.getDay()];
+    return `${d.getMonth() + 1}/${d.getDate()}(${w}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+})();

@@ -1,0 +1,5 @@
+# 학생 파일·양식 원본은 저장소에 올리지 않습니다
+*.hwp
+*.hwpx
+tests/samples/
+.claude/
